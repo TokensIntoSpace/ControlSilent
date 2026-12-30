@@ -115,7 +115,9 @@ public class Monitor extends Service {
     @Override public void onCreate(){
         super.onCreate();
         wm=getSystemService(WindowManager.class);
-        TimerNotice.createChannel(getSystemService(NotificationManager.class));
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        boolean newChannel=manager.getNotificationChannel(TimerNotice.SERVICE_CHANNEL)==null;
+        TimerNotice.createChannel(manager);
         State.reconcile(this);
         last=State.mode(this);
         // Recover a running countdown hidden in 0.6 or interrupted mid-swipe.
@@ -132,6 +134,10 @@ public class Monitor extends Service {
         else registerReceiver(listener,f);
         State.prefs(this).registerOnSharedPreferenceChangeListener(watch);
         alive=true;
+        // First foreground post may raise an unused channel's importance.
+        // Offer the channel shortcut only once, after starting the service.
+        if(newChannel && foregroundId==TimerNotice.SERVICE_ID)
+            State.prefs(this).edit().putBoolean(TimerNotice.GUIDE,true).apply();
     }
     @Override public int onStartCommand(Intent i,int flags,int id){
         if(!State.enabled(this)||!State.ready(this)){stopSelf();return START_NOT_STICKY;}

@@ -19,6 +19,7 @@ public class Main extends Activity {
     static final int WHITE=0xfff3eff8, GREY=0xffc9c5d2, TILE=0xff292630;
     final SharedPreferences.OnSharedPreferenceChangeListener changes=(p,k)->{
         if("status".equals(k)||"due".equals(k))page.post(this::render);
+        if(TimerNotice.GUIDE.equals(k) && p.getBoolean(k,false))page.post(this::render);
     };
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
@@ -144,15 +145,56 @@ public class Main extends Activity {
             hint.setVisibility(on?View.VISIBLE:View.GONE);
         });
     }
+    private AlertDialog guide;
+    private void openServiceSettings(){
+        // Never fall back to the app-wide switch when the channel page is missing.
+        Intent i=new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())
+                .putExtra(Settings.EXTRA_CHANNEL_ID,TimerNotice.SERVICE_CHANNEL);
+        try{startActivity(i);}
+        catch(ActivityNotFoundException|SecurityException e){
+            Toast.makeText(this,"В уведомлениях ControlSilent отключи только «Фоновая служба».",Toast.LENGTH_LONG).show();
+        }
+    }
+    private void offerServiceGuide(){
+        if(!hasWindowFocus() || isFinishing() || isDestroyed() || guide!=null
+                || !State.prefs(this).getBoolean(TimerNotice.GUIDE,false)
+                || !Monitor.alive || !State.enabled(this) || State.due(this)>0
+                || needsPermission())return;
+        NotificationManager n=getSystemService(NotificationManager.class);
+        NotificationChannel idle=n.getNotificationChannel(TimerNotice.SERVICE_CHANNEL);
+        if(idle==null || !n.areNotificationsEnabled())return;
+        if(idle.getImportance()==NotificationManager.IMPORTANCE_NONE || idle.hasUserSetImportance()){
+            State.prefs(this).edit().remove(TimerNotice.GUIDE).apply();
+            return;
+        }
+        guide=new AlertDialog.Builder(this)
+            .setTitle("Скрыть «Служба включена»?")
+            .setMessage("На экране «Фоновая служба» выключи верхний переключатель «Включить уведомления». Это не затронет таймер.")
+            .setPositiveButton("Открыть настройки",(dialog,which)->openServiceSettings())
+            .setNegativeButton("Оставить",null)
+            .setOnDismissListener(dialog->guide=null)
+            .show();
+        State.prefs(this).edit().remove(TimerNotice.GUIDE).apply();
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused)offerServiceGuide();
+    }
+    @Override protected void onDestroy(){
+        if(guide!=null)guide.dismiss();
+        super.onDestroy();
+    }
     private void serviceControl(){
         NotificationManager n=getSystemService(NotificationManager.class);
         NotificationChannel idle=n.getNotificationChannel(TimerNotice.SERVICE_CHANNEL);
         if(idle==null || !n.areNotificationsEnabled())return;
         boolean shown=idle.getImportance()!=NotificationManager.IMPORTANCE_NONE;
         Button b=button(shown?"Скрыть уведомление службы   ↗":"Уведомление службы скрыто   ↗",false,
-            v->noticeSettings(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS,TimerNotice.SERVICE_CHANNEL));
+            v->openServiceSettings());
         b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        b.setTextColor(GREY);
+        b.setTextColor(shown?GREY:accent);
+        if(shown)label("В разделе «Фоновая служба» выключи верхний переключатель. Таймер продолжит работать.",14,GREY,6);
     }
     private void checkNotices(){
         NotificationManager n=getSystemService(NotificationManager.class);
@@ -167,7 +209,7 @@ public class Main extends Activity {
         body.removeAllViews();
         boolean ready=State.ready(this),enabled=State.enabled(this), running=enabled&&Monitor.alive;
         boolean active=running&&ready;
-        label("M Y S O F T     /     0.8",12,accent,0);
+        label("M Y S O F T     /     0.8.1",12,accent,0);
         TextView title=label("ControlSilent",38,WHITE,8);
         title.setMaxLines(1);
         title.setAutoSizeTextTypeUniformWithConfiguration(18,38,1,android.util.TypedValue.COMPLEX_UNIT_SP);
@@ -202,6 +244,7 @@ public class Main extends Activity {
         serviceControl();
         label("Фоновая служба следит за сменой режима звонка и запускается после перезагрузки. Остановка утилиты снимает таймер, оставляя текущий режим.",14,GREY,10);
         updateControls();
+        offerServiceGuide();
     }
 
     static final String CHECK_UPDATE="dev.mysoft.quiet.CHECK_UPDATE";

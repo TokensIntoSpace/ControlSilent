@@ -7,6 +7,7 @@ import android.os.*;
 final class TimerNotice {
     static final String CHANNEL="timer";
     static final String SERVICE_CHANNEL="monitor";
+    static final String GUIDE="offerServiceGuide";
     static final String SHOW="showChip";
     static final int TIMER_ID=1, SERVICE_ID=2;
     static boolean wanted(Context c){
