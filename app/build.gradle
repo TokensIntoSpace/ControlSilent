@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' version '8.10.1' }
+android {
+    namespace 'dev.mysoft.quiet'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'dev.mysoft.quiet'
+        minSdk 31
+        targetSdk 35
+        versionCode 7
+        versionName '0.7'
+    }
+}
