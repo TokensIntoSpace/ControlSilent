@@ -1,0 +1,26 @@
+# Local Android tools and generated files
+.gradle/
+.idea/
+*.iml
+local.properties
+build/
+out/
+captures/
+*.apk
+*.aab
+*.idsig
+*.apks
+*.log
+
+# Keep all signing material and local credentials out of Git
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+kpass
+keystore.properties
+signing.properties
+.env
+.env.*
