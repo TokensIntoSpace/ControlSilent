@@ -87,15 +87,9 @@ public class Main extends Activity {
                     Uri.parse("package:"+getPackageName())));
         }
     }
-    private void noticeControl(){
-        NotificationManager n=getSystemService(NotificationManager.class);
-        NotificationChannel channel=n.getNotificationChannel(TimerNotice.CHANNEL);
-        boolean live=Build.VERSION.SDK_INT>=36;
-        boolean blocked=channel!=null && channel.getImportance()==NotificationManager.IMPORTANCE_NONE;
-        boolean minimized=channel!=null && channel.getImportance()==NotificationManager.IMPORTANCE_MIN;
-        boolean granted=TimerNotice.enabled(n) && (!live || (!minimized && TimerNotice.canPromote(n)));
+    private Switch setting(String name,boolean checked){
         Switch toggle=new Switch(this);
-        toggle.setText(live?"Плашка у часов":"Таймер в шторке");
+        toggle.setText(name);
         toggle.setTextSize(17);
         toggle.setTextColor(WHITE);
         toggle.setGravity(Gravity.CENTER_VERTICAL);
@@ -107,7 +101,7 @@ public class Main extends Activity {
         bg.setColor(TILE);
         bg.setCornerRadius(dp(18));
         toggle.setBackground(bg);
-        toggle.setChecked(TimerNotice.wanted(this));
+        toggle.setChecked(checked);
         int[][] states={{android.R.attr.state_checked},{}};
         toggle.setThumbTintList(new android.content.res.ColorStateList(states,new int[]{accent,GREY}));
         toggle.setTrackTintList(new android.content.res.ColorStateList(states,new int[]{
@@ -115,6 +109,16 @@ public class Main extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
         lp.topMargin=dp(18);
         body.addView(toggle,lp);
+        return toggle;
+    }
+    private void noticeControl(){
+        NotificationManager n=getSystemService(NotificationManager.class);
+        NotificationChannel channel=n.getNotificationChannel(TimerNotice.CHANNEL);
+        boolean live=Build.VERSION.SDK_INT>=36;
+        boolean blocked=channel!=null && channel.getImportance()==NotificationManager.IMPORTANCE_NONE;
+        boolean minimized=channel!=null && channel.getImportance()==NotificationManager.IMPORTANCE_MIN;
+        boolean granted=TimerNotice.enabled(n) && (!live || (!minimized && TimerNotice.canPromote(n)));
+        Switch toggle=setting(live?"Плашка у часов":"Таймер в шторке",TimerNotice.wanted(this));
         TextView hint=label("После смахивания карточка вернётся, пока идёт отсчёт.",14,GREY,6);
         hint.setVisibility(toggle.isChecked()?View.VISIBLE:View.GONE);
         Button access=null;
@@ -163,7 +167,7 @@ public class Main extends Activity {
         body.removeAllViews();
         boolean ready=State.ready(this),enabled=State.enabled(this), running=enabled&&Monitor.alive;
         boolean active=running&&ready;
-        label("M Y S O F T     /     0.7",12,accent,0);
+        label("M Y S O F T     /     0.8",12,accent,0);
         TextView title=label("ControlSilent",38,WHITE,8);
         title.setMaxLines(1);
         title.setAutoSizeTextTypeUniformWithConfiguration(18,38,1,android.util.TypedValue.COMPLEX_UNIT_SP);
@@ -197,6 +201,70 @@ public class Main extends Activity {
         label("В системных списках выбери «ControlSilent». Эти разрешения нужны для ползунка, точного таймера и возврата режима звонка.",14,GREY,14);
         serviceControl();
         label("Фоновая служба следит за сменой режима звонка и запускается после перезагрузки. Остановка утилиты снимает таймер, оставляя текущий режим.",14,GREY,10);
+        updateControls();
+    }
+
+    static final String CHECK_UPDATE="dev.mysoft.quiet.CHECK_UPDATE";
+    private boolean checking;
+    private Release available;
+    private String resultText;
+    private Button updateButton;
+
+    private void updateControls(){
+        label("Обновления",19,WHITE,24);
+        updateButton=button("",false,v->{
+            if(available==null)checkForUpdate();
+            else {
+                try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(available.url())));}
+                catch(ActivityNotFoundException|SecurityException ex){
+                    Toast.makeText(this,"Не удалось открыть браузер",Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        refreshUpdateButton();
+        Switch toggle=setting("Проверять раз в сутки",UpdateJob.enabled(this));
+        toggle.setOnClickListener(v->{
+            try{
+                UpdateJob.enable(this,toggle.isChecked());
+                if(toggle.isChecked()){
+                    if(needsPermission())requestNotices();
+                    else if(!getSystemService(NotificationManager.class).areNotificationsEnabled())
+                        noticeSettings(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                }
+            }catch(RuntimeException ex){
+                toggle.setChecked(UpdateJob.enabled(this));
+                Toast.makeText(this,"Проверь настройки фоновых задач и уведомлений",Toast.LENGTH_LONG).show();
+            }
+        });
+        label("Проверка запрашивает номер версии с GitHub. Браузер скачает APK только по нажатию. Установку нужно подтвердить.",14,GREY,10);
+        if(CHECK_UPDATE.equals(getIntent().getAction())){
+            getIntent().setAction(null);
+            page.post(()->page.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+    private void refreshUpdateButton(){
+        updateButton.setEnabled(!checking);
+        updateButton.setTextColor(available!=null?accent:WHITE);
+        updateButton.setText(checking?"Проверяю…":available!=null?"Скачать "+available.version+"   ↗":
+                resultText!=null?resultText:"Проверить обновления");
+    }
+    private void checkForUpdate(){
+        if(checking)return;
+        checking=true;
+        refreshUpdateButton();
+        new Thread(()->{
+            Release release=null;
+            try{release=Release.latest();}catch(java.io.IOException|RuntimeException ignored){}
+            final Release result=release;
+            runOnUiThread(()->{
+                if(isDestroyed()||isFinishing())return;
+                checking=false;
+                if(result==null)resultText="Нет ответа от GitHub · Повторить";
+                else if(result.newerThan(UpdateJob.installed(this)))available=result;
+                else resultText="Версия актуальна · Проверить снова";
+                refreshUpdateButton();
+            });
+        },"ControlSilent-manual").start();
     }
     void stopQuiet(){
         State.prefs(this).edit().putBoolean("on",false).commit();
